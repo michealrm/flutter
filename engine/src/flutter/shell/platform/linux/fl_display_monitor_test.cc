@@ -32,3 +32,17 @@ TEST_F(FlDisplayMonitorTest, Test) {
   fl_display_monitor_start(monitor);
   EXPECT_TRUE(called);
 }
+
+// The refresh rate is used to pace rendering, so it must never be zero even
+// when GDK doesn't report one.
+TEST(FlDisplayMonitorTest, RefreshRate) {
+  g_autoptr(FlDartProject) project = fl_dart_project_new();
+  g_autoptr(FlEngine) engine = fl_engine_new(project);
+
+  g_autoptr(FlDisplayMonitor) monitor =
+      fl_display_monitor_new(engine, gdk_display_get_default());
+  EXPECT_EQ(fl_display_monitor_get_refresh_rate(monitor), 60.0);
+
+  fl_display_monitor_start(monitor);
+  EXPECT_GT(fl_display_monitor_get_refresh_rate(monitor), 0.0);
+}

@@ -5,6 +5,8 @@
 #include "flutter/shell/platform/linux/fl_display_monitor.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 
+static constexpr double kDefaultRefreshRate = 60.0;
+
 struct _FlDisplayMonitor {
   GObject parent_instance;
 
@@ -19,6 +21,10 @@ struct _FlDisplayMonitor {
 
   // Next ID to assign to a new monitor.
   FlutterEngineDisplayId next_display_id;
+
+  // Highest refresh rate of the monitors in millihertz. Read by the engine on
+  // its own thread, so only accessed atomically.
+  gint refresh_rate_mhz;
 };
 
 G_DEFINE_TYPE(FlDisplayMonitor, fl_display_monitor, G_TYPE_OBJECT)
@@ -33,6 +39,7 @@ static void notify_display_update(FlDisplayMonitor* self) {
   int n_monitors = gdk_display_get_n_monitors(self->display);
   g_autofree FlutterEngineDisplay* displays =
       g_new0(FlutterEngineDisplay, n_monitors);
+  int max_refresh_rate_mhz = 0;
   for (int i = 0; i < n_monitors; i++) {
     FlutterEngineDisplay* display = &displays[i];
 
@@ -49,14 +56,19 @@ static void notify_display_update(FlDisplayMonitor* self) {
     GdkRectangle geometry;
     gdk_monitor_get_geometry(monitor, &geometry);
 
+    int refresh_rate_mhz = gdk_monitor_get_refresh_rate(monitor);
+    max_refresh_rate_mhz = MAX(max_refresh_rate_mhz, refresh_rate_mhz);
+
     display->struct_size = sizeof(FlutterEngineDisplay);
     display->display_id = display_id;
     display->single_display = false;
-    display->refresh_rate = gdk_monitor_get_refresh_rate(monitor) / 1000.0;
+    display->refresh_rate = refresh_rate_mhz / 1000.0;
     display->width = geometry.width;
     display->height = geometry.height;
     display->device_pixel_ratio = gdk_monitor_get_scale_factor(monitor);
   }
+
+  g_atomic_int_set(&self->refresh_rate_mhz, max_refresh_rate_mhz);
 
   fl_engine_notify_display_update(engine, displays, n_monitors);
 }
@@ -117,4 +129,17 @@ FlutterEngineDisplayId fl_display_monitor_get_display_id(FlDisplayMonitor* self,
   g_return_val_if_fail(FL_IS_DISPLAY_MONITOR(self), 0);
   return GPOINTER_TO_INT(
       g_hash_table_lookup(self->display_ids_by_monitor, monitor));
+}
+
+double fl_display_monitor_get_refresh_rate(FlDisplayMonitor* self) {
+  g_return_val_if_fail(FL_IS_DISPLAY_MONITOR(self), kDefaultRefreshRate);
+
+  // GDK reports zero when it doesn't know the refresh rate, which is the case
+  // on X11 and for some virtual outputs.
+  int refresh_rate_mhz = g_atomic_int_get(&self->refresh_rate_mhz);
+  if (refresh_rate_mhz <= 0) {
+    return kDefaultRefreshRate;
+  }
+
+  return refresh_rate_mhz / 1000.0;
 }

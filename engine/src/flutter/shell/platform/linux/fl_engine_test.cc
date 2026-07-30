@@ -70,6 +70,45 @@ TEST_F(FlEngineTest, NotifyDisplayUpdate) {
   EXPECT_TRUE(called);
 }
 
+// Checks vsync batons are returned targeting the next refresh of the display.
+TEST(FlEngineTest, OnVsync) {
+  g_autoptr(FlDartProject) project = fl_dart_project_new();
+  g_autoptr(FlEngine) engine = fl_engine_new(project);
+
+  // Frames are aligned to the time the engine started, so control the clock
+  // from before that point.
+  uint64_t current_time_nanos = 1000000000;
+  fl_engine_get_embedder_api(engine)->GetCurrentTime = MOCK_ENGINE_PROC(
+      GetCurrentTime, ([&current_time_nanos]() { return current_time_nanos; }));
+
+  g_autoptr(GError) error = nullptr;
+  EXPECT_TRUE(fl_engine_start(engine, &error));
+  EXPECT_EQ(error, nullptr);
+
+  bool called = false;
+  fl_engine_get_embedder_api(engine)->OnVsync = MOCK_ENGINE_PROC(
+      OnVsync,
+      ([&called](auto engine, intptr_t baton, uint64_t frame_start_time_nanos,
+                 uint64_t frame_target_time_nanos) {
+        called = true;
+
+        EXPECT_EQ(baton, 42);
+
+        // No display has been reported, so the fallback 60Hz rate is used and
+        // the frame lands on the first tick after the request.
+        EXPECT_EQ(frame_start_time_nanos, 1000000000u + 16666666u);
+        EXPECT_EQ(frame_target_time_nanos, 1000000000u + 2 * 16666666u);
+
+        return kSuccess;
+      }));
+
+  // Request a frame part way through an interval.
+  current_time_nanos += 4000000;
+  fl_engine_on_vsync(engine, 42);
+
+  EXPECT_TRUE(called);
+}
+
 // Checks sending window metrics events works.
 TEST_F(FlEngineTest, WindowMetrics) {
   StartEngine();

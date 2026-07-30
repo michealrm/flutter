@@ -182,6 +182,19 @@ FlutterEngineResult FlutterEngineNotifyDisplayUpdate(
   return kSuccess;
 }
 
+uint64_t FlutterEngineGetCurrentTime() {
+  // g_get_monotonic_time() is in microseconds.
+  return g_get_monotonic_time() * 1000;
+}
+
+FlutterEngineResult FlutterEngineOnVsync(FLUTTER_API_SYMBOL(FlutterEngine)
+                                             engine,
+                                         intptr_t baton,
+                                         uint64_t frame_start_time_nanos,
+                                         uint64_t frame_target_time_nanos) {
+  return kSuccess;
+}
+
 FlutterEngineResult FlutterEngineAddView(FLUTTER_API_SYMBOL(FlutterEngine)
                                              engine,
                                          const FlutterAddViewInfo* info) {
@@ -234,6 +247,8 @@ FlutterEngineResult FlutterEngineGetProcAddresses(
   table->UpdateAccessibilityFeatures =
       &FlutterEngineUpdateAccessibilityFeatures;
   table->NotifyDisplayUpdate = &FlutterEngineNotifyDisplayUpdate;
+  table->GetCurrentTime = &FlutterEngineGetCurrentTime;
+  table->OnVsync = &FlutterEngineOnVsync;
   table->AddView = &FlutterEngineAddView;
   table->RemoveView = &FlutterEngineRemoveView;
   return kSuccess;

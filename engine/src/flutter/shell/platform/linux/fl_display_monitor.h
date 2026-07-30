@@ -51,6 +51,17 @@ FlutterEngineDisplayId fl_display_monitor_get_display_id(
     FlDisplayMonitor* monitor,
     GdkMonitor* gdk_monitor);
 
+/**
+ * fl_display_monitor_get_refresh_rate:
+ * @monitor: an #FlDisplayMonitor.
+ *
+ * Get the rate to render frames at, in frames per second. If more than one
+ * monitor is connected this is the highest rate any of them refreshes at.
+ *
+ * Returns: a refresh rate, always greater than zero.
+ */
+double fl_display_monitor_get_refresh_rate(FlDisplayMonitor* monitor);
+
 G_END_DECLS
 
 #endif  // FLUTTER_SHELL_PLATFORM_LINUX_FL_DISPLAY_MONITOR_H_
