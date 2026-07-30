@@ -104,6 +104,9 @@ struct _FlEngine {
   // engine threads and GTK.
   GMutex renderables_mutex;
 
+  // Time the engine was started, used as the phase to align frames to.
+  uint64_t start_time_nanos;
+
   // Function to call when a platform message is received.
   FlEnginePlatformMessageHandler platform_message_handler;
   gpointer platform_message_handler_data;
@@ -487,6 +490,26 @@ static void fl_engine_post_task(FlutterTask task,
   fl_task_runner_post_flutter_task(self->task_runner, task, target_time_nanos);
 }
 
+// Returns the first tick at or after @value for a clock ticking every
+// @tick_interval nanoseconds, aligned to @tick_phase. Lifted from
+// vsync_waiter_fallback.cc.
+static uint64_t snap_to_next_tick(uint64_t value,
+                                  uint64_t tick_phase,
+                                  uint64_t tick_interval) {
+  int64_t offset =
+      (static_cast<int64_t>(tick_phase) - static_cast<int64_t>(value)) %
+      static_cast<int64_t>(tick_interval);
+  if (offset != 0) {
+    offset += static_cast<int64_t>(tick_interval);
+  }
+  return value + offset;
+}
+
+// Called by the engine when it wants to know when to render the next frame.
+static void fl_engine_vsync_cb(void* user_data, intptr_t baton) {
+  fl_engine_on_vsync(static_cast<FlEngine*>(user_data), baton);
+}
+
 // Called when a platform message is received from the engine.
 static void fl_engine_platform_message_cb(const FlutterPlatformMessage* message,
                                           void* user_data) {
@@ -823,6 +846,8 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
   gchar** dart_entrypoint_args =
       fl_dart_project_get_dart_entrypoint_arguments(self->project);
 
+  self->start_time_nanos = self->embedder_api.GetCurrentTime();
+
   FlutterProjectArgs args = {};
   args.struct_size = sizeof(FlutterProjectArgs);
   args.assets_path = fl_dart_project_get_assets_path(self->project);
@@ -831,6 +856,7 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
   args.command_line_argv =
       reinterpret_cast<const char* const*>(command_line_args->pdata);
   args.platform_message_callback = fl_engine_platform_message_cb;
+  args.vsync_callback = fl_engine_vsync_cb;
   args.update_semantics_callback2 = fl_engine_update_semantics_cb;
   args.custom_task_runners = &custom_task_runners;
   args.shutdown_dart_vm_when_done = true;
@@ -901,6 +927,19 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
 
 FlutterEngineProcTable* fl_engine_get_embedder_api(FlEngine* self) {
   return &(self->embedder_api);
+}
+
+void fl_engine_on_vsync(FlEngine* self, intptr_t baton) {
+  g_return_if_fail(FL_IS_ENGINE(self));
+
+  uint64_t frame_interval_nanos = static_cast<uint64_t>(
+      1.0e9 / fl_display_monitor_get_refresh_rate(self->display_monitor));
+  uint64_t frame_start_time_nanos =
+      snap_to_next_tick(self->embedder_api.GetCurrentTime(),
+                        self->start_time_nanos, frame_interval_nanos);
+
+  self->embedder_api.OnVsync(self->engine, baton, frame_start_time_nanos,
+                             frame_start_time_nanos + frame_interval_nanos);
 }
 
 void fl_engine_notify_display_update(FlEngine* self,

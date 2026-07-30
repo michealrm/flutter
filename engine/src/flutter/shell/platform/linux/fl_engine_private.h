@@ -116,6 +116,18 @@ gboolean fl_engine_start(FlEngine* engine, GError** error);
 FlutterEngineProcTable* fl_engine_get_embedder_api(FlEngine* engine);
 
 /**
+ * fl_engine_on_vsync:
+ * @engine: an #FlEngine.
+ * @baton: baton to return to the engine.
+ *
+ * Tell the engine to render the frame this @baton was issued for at the next
+ * refresh of the display. Called by the engine from one of its own threads,
+ * which is why the refresh rate used is the one #FlDisplayMonitor cached on the
+ * GTK thread rather than one read from GDK here.
+ */
+void fl_engine_on_vsync(FlEngine* engine, intptr_t baton);
+
+/**
  * fl_engine_notify_display_update:
  * @engine: an #FlEngine.
  * @displays: displays present on the system.
